@@ -13,6 +13,60 @@ import {
   PALETTE_AREA
 } from "@hermes/plugin-sdk";
 
+// src/wording.mjs
+// Copy that names Hermes nouns. The redesigned shell calls a profile an
+// agent, a gateway a machine and a session a chat; the redesign layer holds
+// only those strings. ctx.i18n.t follows the active shell; builds without
+// plugin i18n, and the tests, get the English base.
+var rssI18n = null;
+var EN = {
+  selectOneProfile: "Select one connected Hermes profile before continuing.",
+  profileChanged: "The active profile changed. Return to the original profile to continue.",
+  noSession: "Hermes did not return a usable session. Nothing was submitted.",
+  profileUnavailable: "The original profile is unavailable. Reconnect it to continue.",
+  profileChangedGrading: "Profile changed before grading.",
+  gradingNeedsChat: "Grading needs an open chat so the model call can attach a session. Open any conversation, then press Grade.",
+  profileChangedGradingDone: "Profile changed before grading completed.",
+  feedsNeedChat: "This gateway runs feed commands inside a chat session. Open a chat, then refresh again.",
+  damagedDownload: "The gateway returned a damaged download. Try again.",
+  feedTools: "This gateway needs curl plus gzip and base64 tools. Windows uses curl.exe and PowerShell. Linux and macOS use POSIX utilities.",
+  profileChangedCapture: "Profile changed before capture.",
+  captureTools: "Capture failed: the gateway needs curl plus gzip and base64 tools.",
+  profileChangedShort: "Profile changed. Return to the original profile to continue.",
+  searchSaved: "Search saved for this profile.",
+  autoRefreshNote: "Refreshes this profile while Hermes is open. Capture and AI grading have separate opt-ins.",
+  aiNote: "AI runs only when you ask. Feed refresh uses standard network utilities on the connected gateway. Selected text goes to your configured model. Source checks use your Hermes web tools."
+};
+var EN_REDESIGN = {
+  selectOneProfile: "Select one connected Hermes agent before continuing.",
+  profileChanged: "The active agent changed. Return to the original agent to continue.",
+  noSession: "Hermes did not return a usable chat. Nothing was submitted.",
+  profileUnavailable: "The original agent is unavailable. Reconnect it to continue.",
+  profileChangedGrading: "Agent changed before grading.",
+  gradingNeedsChat: "Grading needs an open chat for the model call. Open any chat, then press Grade.",
+  profileChangedGradingDone: "Agent changed before grading completed.",
+  feedsNeedChat: "This machine runs feed commands only for an open chat. Open a chat, then refresh again.",
+  damagedDownload: "The machine returned a damaged download. Try again.",
+  feedTools: "This machine needs curl plus gzip and base64 tools. Windows uses curl.exe and PowerShell. Linux and macOS use POSIX utilities.",
+  profileChangedCapture: "Agent changed before capture.",
+  captureTools: "Capture failed: the machine needs curl plus gzip and base64 tools.",
+  profileChangedShort: "Agent changed. Return to the original agent to continue.",
+  searchSaved: "Search saved for this agent.",
+  autoRefreshNote: "Refreshes this agent while Hermes is open. Capture and AI grading have separate opt-ins.",
+  aiNote: "AI runs only when you ask. Feed refresh uses standard network utilities on the connected machine. Selected text goes to your configured model. Source checks use your Hermes web tools."
+};
+function tr(key) {
+  try {
+    const value = rssI18n && typeof rssI18n.t === "function" ? rssI18n.t(key) : "";
+    if (typeof value === "string" && value && value !== key) return value;
+  } catch {}
+  return EN[key] || key;
+}
+function needsChatError(message) {
+  const text = String(message || "");
+  return text.includes(EN.feedsNeedChat) || text.includes(EN_REDESIGN.feedsNeedChat);
+}
+
 // src/handoff.mjs
 async function currentRoute(host2) {
   const profile = host2.state.profile.get();
@@ -22,13 +76,13 @@ async function currentRoute(host2) {
     (r) => r.profile === profile && r.connectionId === connectionId
   );
   if (matches.length !== 1)
-    throw new Error("Select one connected Hermes profile before continuing.");
+    throw new Error(tr("selectOneProfile"));
   return { ...matches[0] };
 }
 function assertOwner(host2, route) {
   if (host2.state.profile.get() !== route.profile || (host2.state.connectionId?.get() || "local") !== route.connectionId)
     throw new Error(
-      "The active profile changed. Return to the original profile to continue."
+      tr("profileChanged")
     );
 }
 function sourceData(article) {
@@ -72,7 +126,7 @@ async function startConversation({ host: host2, article, kind, saveAction }) {
   });
   if (!created?.session_id || !created?.stored_session_id)
     throw new Error(
-      "Hermes did not return a usable session. Nothing was submitted."
+      tr("noSession")
     );
   assertOwner(host2, route);
   await host2.requestProfile(route, "session.title", {
@@ -114,7 +168,7 @@ async function continueConversation(host2, action) {
   );
   if (!route || !action.session_id)
     throw new Error(
-      "The original profile is unavailable. Reconnect it to continue."
+      tr("profileUnavailable")
     );
   await host2.openSession(action.session_id, {
     profile: route.profile,
@@ -299,7 +353,7 @@ function gradingSkillCommand(family, name, action, payload) {
 async function gradingShell(host2, expectedOwner) {
   const route = await currentRoute(host2);
   const owner = JSON.stringify([route.connectionId, route.profile]);
-  if (expectedOwner && owner !== expectedOwner) throw new Error("Profile changed before grading.");
+  if (expectedOwner && owner !== expectedOwner) throw new Error(tr("profileChangedGrading"));
   const run = async (command) => {
     assertOwner(host2, route);
     const result = await shellExec(host2, route, command);
@@ -379,7 +433,7 @@ function validateGrades(text, pending, allowed = GRADING_LEVELS) {
 }
 async function gradingPass(host2, library, options) {
   const check = () => {
-    if (currentOwner(host2) !== options.owner) throw new Error("Profile changed before grading.");
+    if (currentOwner(host2) !== options.owner) throw new Error(tr("profileChangedGrading"));
     if (options.ctx && !options.manual && !readSettings(options.ctx, options.owner).aiGrading)
       throw new Error("Automatic grading is off.");
   };
@@ -409,7 +463,7 @@ async function gradingPass(host2, library, options) {
   } catch (error) {
     const msg = String(error?.message || error);
     if (/MissingSessionID|x-opencode-session/i.test(msg))
-      throw new Error("Grading needs an open chat so the model call can attach a session. Open any conversation, then press Grade.");
+      throw new Error(tr("gradingNeedsChat"));
     throw error;
   }
   assertOwner(host2, route);
@@ -439,7 +493,7 @@ function startGrading(host2, makeLibrary, owner, options = {}) {
         if (!result.more) break;
       }
       // Tag colours live in the skill, so a recolour alone must repaint the list.
-      if (currentOwner(host2) !== owner) throw new Error("Profile changed before grading completed.");
+      if (currentOwner(host2) !== owner) throw new Error(tr("profileChangedGradingDone"));
       const recoloured = report.tags ? cacheGradingTags(options.ctx, owner, report.tags) : false;
       if (report.graded || recoloured) publishLibraryChange(owner);
       options.onDone?.(report);
@@ -918,7 +972,7 @@ async function refreshSubscriptions(library, { feedId = null, shouldContinue = (
   const feeds = await library("/feeds");
   const targets = feeds.filter((feed) => !feedId || feed.id === feedId);
   let added = 0, failed = 0, cursor = 0;
-  const fresh = [];
+  const fresh = [], errors = [];
   const workers = Math.min(3, Math.max(1, targets.length));
   await Promise.all(Array.from({ length: workers }, async () => {
     while (cursor < targets.length && shouldContinue()) {
@@ -927,10 +981,13 @@ async function refreshSubscriptions(library, { feedId = null, shouldContinue = (
         const result = await library(`/feeds/${feed.id}/refresh`, { method: "POST", body: {} });
         added += result.added || 0;
         if (Array.isArray(result.fresh)) fresh.push(...result.fresh);
-      } catch { failed++; }
+      } catch (error) {
+        failed++;
+        errors.push(String(error?.message || error || ""));
+      }
     }
   }));
-  return { added, failed, fresh };
+  return { added, failed, fresh, errors };
 }
 var rssVisited = false;
 function markRssVisited() { rssVisited = true; }
@@ -1122,7 +1179,7 @@ async function shellExec(host2, route, command) {
   } catch (error) {
     if (!/invalid[ _]params/i.test(reason(error))) throw error;
     if (!session_id)
-      throw new Error("This gateway runs feed commands inside a chat session. Open a chat, then refresh again.");
+      throw new Error(tr("feedsNeedChat"));
     // The gateway was upgraded since the bare call was remembered.
     if (!bareShell.delete(owner)) throw error;
     return host2.requestProfile(route, "shell.exec", { command, session_id });
@@ -1213,7 +1270,7 @@ const PACKED_CHUNK = 2800;
 function decodePacked(packed) {
   const compact = String(packed || "").replace(/\s+/g, "");
   if (!compact || compact.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(compact))
-    throw new Error("The gateway returned a damaged download. Try again.");
+    throw new Error(tr("damagedDownload"));
   return Uint8Array.from(atob(compact), (c) => c.charCodeAt(0));
 }
 async function readPackedFeed(run, family, directory, feedPath) {
@@ -1259,7 +1316,7 @@ async function fetchFeedNow(host2, rawUrl, route) {
     if (result.code !== 0) {
       if (optional) return "";
       throw new Error(
-        `Feed command failed: ${(result.stderr || "This gateway needs curl plus gzip and base64 tools. Windows uses curl.exe and PowerShell. Linux and macOS use POSIX utilities.").slice(0, 350)}`
+        `Feed command failed: ${(result.stderr || tr("feedTools")).slice(0, 350)}`
       );
     }
     return result.stdout.trim();
@@ -1386,7 +1443,7 @@ function parseFeed(xml, base) {
 async function captureArticle(host2, rawUrl, options = {}) {
   const route = await currentRoute(host2);
   const owner = JSON.stringify([route.connectionId, route.profile]);
-  if (options.owner && options.owner !== owner) throw new Error("Profile changed before capture.");
+  if (options.owner && options.owner !== owner) throw new Error(tr("profileChangedCapture"));
   return withCaptureSlot(() => captureArticleNow(host2, rawUrl, route, owner, options));
 }
 function httpsSrc(value) {
@@ -1515,7 +1572,7 @@ async function captureArticleNow(host2, rawUrl, route, owner, options = {}) {
     assertOwner(host2, route);
     if (result.code !== 0) {
       if (optional) return "";
-      throw new Error("Capture failed: the gateway needs curl plus gzip and base64 tools.");
+      throw new Error(tr("captureTools"));
     }
     return result.stdout.trim();
   };
@@ -1986,7 +2043,8 @@ html[data-hermes-mode="light"] .hermes-rss select{color-scheme:light}
 @media(max-width:760px){.hermes-rss .rss-mute-grid{grid-template-columns:1fr}}
 .hermes-rss .rss-confirm{padding:16px 28px;border-bottom:1px solid var(--ui-stroke-secondary)}.hermes-rss .rss-confirm h2{font-size:16px}.hermes-rss .rss-confirm .rss-tools{margin-top:12px}
 @media(max-width:1000px){.hermes-rss .rss-layout{grid-template-columns:145px minmax(210px,.85fr) minmax(260px,1fr)}.hermes-rss .rss-detail-inner{padding:22px 20px}.hermes-rss .rss-top{padding:20px}}
-@media(max-width:760px){.hermes-rss .rss-layout{grid-template-columns:125px 1fr}.hermes-rss .rss-detail{display:none}.hermes-rss .rss-layout.has-selection .rss-list{display:none}.hermes-rss .rss-layout.has-selection .rss-detail{display:block}.hermes-rss .rss-top{align-items:flex-start}.hermes-rss .rss-top p{display:none}}
+.hermes-rss .rss-back{display:none}
+@media(max-width:760px){.hermes-rss .rss-back{display:inline-flex;align-items:center;gap:6px;margin:0 0 6px -6px;padding:4px 6px;border:0;background:transparent;color:var(--ui-text-secondary);font:inherit;font-size:12px;cursor:pointer}.hermes-rss .rss-back:hover{color:var(--ui-text-primary,var(--foreground))}.hermes-rss .rss-article-actions{flex-wrap:wrap;row-gap:10px}.hermes-rss .rss-layout{grid-template-columns:125px 1fr}.hermes-rss .rss-detail{display:none}.hermes-rss .rss-layout.has-selection .rss-list{display:none}.hermes-rss .rss-layout.has-selection .rss-detail{display:block}.hermes-rss .rss-top{align-items:flex-start}.hermes-rss .rss-top p{display:none}}
 `;
 
 // src/plugin.jsx
@@ -2106,7 +2164,7 @@ function ReaderProfile({ ctx, owner }) {
   const libraryRequest = async (...args) => {
     if (currentOwner(host) !== owner)
       throw new Error(
-        "Profile changed. Return to the original profile to continue."
+        tr("profileChangedShort")
       );
     return library(...args);
   };
@@ -2249,7 +2307,7 @@ function ReaderProfile({ ctx, owner }) {
     event.preventDefault();
     void act("Saving search…", async () => {
       await libraryRequest("/filters/searches", { method: "POST", body: { name: searchName, query, exclude, feed_id: feedId, view, show_hidden: showHidden } });
-      setSearchName(""); setNotice("Search saved for this profile."); publishLibraryChange(owner);
+      setSearchName(""); setNotice(tr("searchSaved")); publishLibraryChange(owner);
     });
   };
   const addMute = event => {
@@ -2303,7 +2361,9 @@ function ReaderProfile({ ctx, owner }) {
       onDone: (report) => { if (report.graded) setNotice(`${report.graded} article${report.graded === 1 ? "" : "s"} graded.`); },
       onError: (error) => setNotice(String(error?.message || error || "Grading failed."))
     });
-    setNotice(`${result.added} new articles${result.failed ? ` · ${result.failed} feeds could not refresh. Select a feed for details.` : " · Up to date."}${queued ? ` · Capturing ${queued} in the background.` : ""}`);
+    const needsChat = result.failed > 0 && Array.isArray(result.errors) && result.errors.length > 0 && result.errors.every(needsChatError);
+    const failedText = needsChat ? ` · ${tr("feedsNeedChat")}` : ` · ${result.failed} ${result.failed === 1 ? "feed" : "feeds"} could not refresh. Select a feed for details.`;
+    setNotice(`${result.added} new articles${result.failed ? failedText : " · Up to date."}${queued ? ` · Capturing ${queued} in the background.` : ""}`);
   };
   const markAllRead = () => act("Marking read…", async () => {
     const result = await libraryRequest("/articles/read-all", { method: "POST", body: { feed_id: feedId } });
@@ -2660,7 +2720,7 @@ function ReaderProfile({ ctx, owner }) {
                 "minutes"
               ] })
             ] }),
-            jsx("p", { className: "rss-muted rss-small", children: typeof ctx.onDispose === "function" ? "Refreshes this profile while Hermes is open. Capture and AI grading have separate opt-ins." : "This Hermes version needs an SDK update for background refresh. Manual refresh still works." })
+            jsx("p", { className: "rss-muted rss-small", children: typeof ctx.onDispose === "function" ? tr("autoRefreshNote") : "This Hermes version needs an SDK update for background refresh. Manual refresh still works." })
           ] }),
           jsxs("div", { className: "rss-settings-block", children: [
             jsx("h2", { className: "rss-settings-header", children: "Capturing" }),
@@ -2974,7 +3034,7 @@ function ReaderProfile({ ctx, owner }) {
         /* @__PURE__ */ jsx(Fragment, { children:
         !selected ? /* @__PURE__ */ jsx("div", { className: "rss-detail-inner", children: /* @__PURE__ */ jsxs(Empty, { title: "Follow your curiosity", children: [
           /* @__PURE__ */ jsx("p", { children: "Pick an article to read, unpack its ideas with Hermes, or look for evidence beyond the headline." }),
-          /* @__PURE__ */ jsx("div", { className: "rss-note", children: "AI runs only when you ask. Feed refresh uses standard network utilities on the connected gateway. Selected text goes to your configured model. Source checks use your Hermes web tools." })
+          /* @__PURE__ */ jsx("div", { className: "rss-note", children: tr("aiNote") })
         ] }) }) :
         detail.isPending ? /* @__PURE__ */ jsx("div", { className: "rss-detail-inner", children: /* @__PURE__ */ jsx(Empty, { title: "Opening article\u2026" }) }) :
         detail.error ? /* @__PURE__ */ jsx("div", { className: "rss-detail-inner", children: /* @__PURE__ */ jsxs(Empty, { title: "Article unavailable", children: [
@@ -2982,6 +3042,11 @@ function ReaderProfile({ ctx, owner }) {
           /* @__PURE__ */ jsx(Button, { onClick: () => setSelected(null), children: "Back to articles" })
         ] }) }) :
         article && /* @__PURE__ */ jsx("div", { className: "rss-detail-inner", children: /* @__PURE__ */ jsxs(Fragment, { children: [
+        // Narrow pages show the list or the article, not both; this is the way back.
+        /* @__PURE__ */ jsxs("button", { type: "button", className: "rss-back", onClick: () => setSelected(null), children: [
+          /* @__PURE__ */ jsx("i", { className: "codicon codicon-arrow-left", "aria-hidden": "true" }),
+          "Articles"
+        ] }),
         /* @__PURE__ */ jsxs("div", { className: "rss-eyebrow", style: { marginTop: 8 }, children: [
           article.feed_title,
           " \xB7 ",
@@ -3237,9 +3302,11 @@ var plugin_default = {
   id: ID,
   name: "RSS Reader",
   description: "RSS reader with reader-mode capture, edit-mode subscriptions, and keyboard shortcuts.",
-  version: "0.0.3",
+  version: "0.0.7",
   defaultEnabled: true,
   register(ctx) {
+    rssI18n = ctx.i18n || null;
+    if (rssI18n && typeof rssI18n.register === "function") rssI18n.register({ en: EN }, { redesign: { en: EN_REDESIGN } });
     if (typeof ctx.onDispose === "function") ctx.onDispose(startAutoRefresh(ctx, host));
     ctx.onDispose ? ctx.onDispose(startCaptureWorker(ctx, host)) : startCaptureWorker(ctx, host);
 
