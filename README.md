@@ -179,7 +179,7 @@ hermes plugins install Adolanium/hermes-rss/catalog
 
 Restart Hermes Desktop or rescan plugins, then enable the Desktop component in
 Capabilities > Plugins. This package adds no Agent tools, hooks, or middleware.
-It requires Hermes Desktop with combined-package support. On a remote backend,
+It requires Hermes 1.1.0 or later. On a remote backend,
 the Desktop component must also be installed on the machine running the app.
 
 The existing root `plugin.js` remains the standalone distribution. Keep one
@@ -195,7 +195,7 @@ continue to use the existing root files.
 For development, edit the root files, then run `python scripts/build_catalog.py`.
 Commit the resulting `catalog/` files. CI runs `python scripts/build_catalog.py --check`
 to keep the package current, including any companion files. Catalog packaging
-releases use `catalog-v0.0.7` and are not marked as the latest standalone release.
+releases use `catalog-v0.0.8` and are not marked as the latest standalone release.
 
 ## Contributions
 
